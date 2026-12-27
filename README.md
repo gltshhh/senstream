@@ -69,5 +69,7 @@ fast enough or whether its decoder takes these streams.
 
 ## Changes and releases
 
-Every change is an issue with a pull request linked to it. GitHub builds and tests each one. To release, raise `Version` and `VersionName` in
-`app.conf` in a pull request. When it is merged, the package that was tested is published under Releases, with a checksum.
+Every change is an issue with a pull request linked to it. GitHub builds and tests each one. The title of a pull request is a conventional
+commit, like `feat: search` or `fix(player): resume after a call`. `feat`, `fix` and `perf` are releases: the pull request raises `Version`
+and `VersionName` in `app.conf`, which `python tools/bump.py "<title>"` does. Other types, like `docs`, `ci` or `test`, leave them alone.
+When a release is merged, the package that was tested is published under Releases, with a checksum.

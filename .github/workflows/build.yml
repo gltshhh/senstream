@@ -1,7 +1,8 @@
-# Every pull request and every push to main is built and tested. A push to main that raises the version in app.conf becomes a release.
+# Every pull request and every push to main is built and tested. A push to main whose title is a feat, fix or perf becomes a release (tools/version.py).
 name: build
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: a new title can change what the version must be
   push:
     branches: [main]
 permissions:
@@ -33,7 +34,8 @@ jobs:
         id: version
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python tools/version.py "$BEFORE" | tee -a "$GITHUB_OUTPUT"
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python tools/version.py "$BEFORE" "$TITLE" | tee -a "$GITHUB_OUTPUT"
       - name: Install what the build and the tests need
         run: |
           pip install -r requirements.txt
