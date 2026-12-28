@@ -5,8 +5,13 @@
  *   player -> queue -> [decoder thread] -> OMX -> [picture thread]: copy -> row of pictures -> the drawing thread
  *
  * When the row is full everything before it waits. The parameter numbers and structures were read out of the unit's DLLs.
- * Structures are arrays of 32-bit words here. */
+ * Structures are arrays of 32-bit words here.
+ *
+ * An IHU 3.0 has no such decoder. There the app's own (own.c, FFmpeg's) does it on the processor, on the decoder thread:
+ *
+ *   player -> queue -> [decoder thread]: own.c, copy -> row of pictures, put in order -> the drawing thread */
 #include "unit.h"
+#include "own.h"
 
 /* ---- what is asked for ---- */
 static struct { int w, h; } want, now;                 /* now: what the open decoder was opened for */
@@ -292,23 +297,104 @@ void video_check(void)
 }
 void video_dare(void) { LOG("[video] the user wants the decoder all the same"); hold = 0; video_state = VIDEO_FINE; }
 
+/* ---- the app's own decoder ---- */
+static int row_ready(u32 need);
+static u32 own_n, own_sum, own_top;                    /* pictures decoded; ms for them, and the most for one */
+
+static int units_decoder(void)                         /* 0: this unit has none, as an IHU 3.0 */
+{
+  static int there = -1;
+  if (there < 0) {
+    HANDLE h = LoadLibraryW(L"libomxr_core.dll");
+    there = h != 0;
+    LOG("[video] %s", there ? "the unit's decoder is used" : "this unit has no decoder that can be used: the app's own is");
+  }
+  return there;
+}
+
+static void urgency(int priority)                      /* of this thread. Work on the processor must not hold up the window: as urgent as that, no more */
+{
+  static int (*set)(HANDLE, int);
+  if (!set) set = dll_function(dll_load("coredll.dll"), "CeSetThreadPriority");
+  if (set) set((HANDLE)(size_t)65, priority);          /* 65: GetCurrentThread() */
+}
+
+static void join(u8 *to, const u8 *u, const u8 *v, u32 n)      /* n pairs */
+{
+  for (; n >= 4 && !(((size_t)to | (size_t)u | (size_t)v) & 3); n -= 4, to += 8, u += 4, v += 4) {
+    u32 a = *(const u32 *)u, b = *(const u32 *)v;
+    ((u32 *)to)[0] = (a & 0xFF) | (b & 0xFF) << 8 | (a & 0xFF00) << 8 | (b & 0xFF00) << 16;
+    ((u32 *)to)[1] = (a >> 16 & 0xFF) | (b >> 8 & 0xFF00) | (a >> 8 & 0xFF0000) | (b & 0xFF000000u);
+  }
+  while (n--) { *to++ = *u++; *to++ = *v++; }
+}
+
+static void left_out(void) { lock_in(&lk); decoded++; skipped++; lock_out(&lk); }
+
+/* 1: done, or not needed; 0: broken, on from a picture that needs no other */
+static int own_give(const u8 *p, u32 n, u32 ms, int turn)
+{
+  static int cost;                                     /* ms that a picture has taken lately */
+  own_picture o;
+  int behind = player_state == PLAYER_PLAYING ? (int)(player_ms() - ms) : 0, r;
+  u32 t = GetTickCount(), w, h;
+  if (player_state == PLAYER_PLAYING) {
+    if (behind + cost > 0 && own_spare(p, n)) { left_out(); return 1; }      /* it would come too late, and no other picture needs it */
+    own_quick(behind + 2 * cost > 0);
+  } else own_quick(0);
+  r = own_decode(p, n, &o);
+  t = GetTickCount() - t;
+  cost = (cost * 7 + (int)t) / 8;
+  own_sum += t; if (t > own_top) own_top = t;
+  if (++own_n == 300) { LOG("[video] own decoder: %u ms for a picture on average, %u at most", own_sum / 300, own_top); own_n = own_sum = own_top = 0; }
+  if (r <= 0) return r + 1;
+  w = (u32)o.w & ~1u; h = (u32)o.h & ~1u;
+  if (!row_ready(w * h * 3 / 2)) return 1;
+  for (;;) {                                           /* until there is a place in the row */
+    lock_in(&lk); int full = row_full(); lock_out(&lk);
+    if (!full) break;
+    if (turn != asked) return 1;
+    Sleep(4);
+  }
+  u8 *to = row_of[made % PICTURES].p;
+  for (u32 i = 0; i < h; i++, to += w) copy_fast(to, o.y + (int)i * o.y_row, w);
+  for (u32 i = 0; i < h / 2; i++, to += w) join(to, o.u + (int)i * o.uv_row, o.v + (int)i * o.uv_row, w / 2);
+  lock_in(&lk);
+  if (turn == asked) {
+    decoded++;
+    if (any_seen && (int)(ms - row_of[seen % PICTURES].ms) <= 0) skipped++;      /* a later one is on the screen already */
+    else {
+      u32 i = made++;
+      pic_w = (int)w; pic_h = (int)h; row_of[i % PICTURES].ms = ms;
+      for (; i - 1 != seen && (int)(row_of[(i - 1) % PICTURES].ms - ms) > 0; i--) {      /* they come in the order of the stream: into its place among those that wait */
+        u8 *q = row_of[i % PICTURES].p;
+        row_of[i % PICTURES] = row_of[(i - 1) % PICTURES];
+        row_of[(i - 1) % PICTURES].p = q; row_of[(i - 1) % PICTURES].ms = ms;
+      }
+    }
+  }
+  lock_out(&lk);
+  return 1;
+}
+
 /* ---- the thread that feeds the decoder ---- */
 static DWORD decoder(void *unused)
 {
-  int turn = 0, open = 0, bad = 0, again = 0;          /* open: 1 it runs, -1 it does not work */
+  int turn = 0, open = 0, bad = 0, again = 0, own = 0, gate = 0;      /* open: 1 it runs, -1 it does not work. own: 1 the app's own is open. gate: 1 on from a picture that needs no other */
   u32 opened = 0, before = 0;
   (void)unused;
-  touch_stack(16);
+  touch_stack(OWN_STACK_PAGES);
   for (;;) {
     WaitForSingleObject(work, 250);
     if (turn != asked) {
       turn = asked;
       shut();
+      if (own) { LOG("[video] own decoder closed, it had %u kB at most", own_most() >> 10); own_close(); own = 0; }
       if (!hold) mark(0);
       open = bad = again = 0;
     }
-    if (open > 0 && marked && decoded - before >= 30 && GetTickCount() - opened > 5000) mark(0);
-    if (open > 0 && fed >= 10 && decoded == before && GetTickCount() - opened > 6000) {
+    if (open == 1 && marked && decoded - before >= 30 && GetTickCount() - opened > 5000) mark(0);
+    if (open == 1 && fed >= 10 && decoded == before && GetTickCount() - opened > 6000) {
       LOGE("[video] %u pictures went in and none has come out", fed);
       open = -1; video_state = VIDEO_BROKEN; shut(); mark(0);
     }
@@ -317,6 +403,23 @@ static DWORD decoder(void *unused)
       lock_in(&lk); have = slot_in - slot_out; i = slot_out % SLOTS; lock_out(&lk);
       if (!have) break;
       /* the slot is ours until slot_out moves on */
+      if (!open && slot[i].key && !units_decoder()) {
+        urgency(251);
+        own = own_open(); open = own ? 2 : -1; gate = 1;
+        if (own) LOG("[video] own decoder"); else { LOGE("[video] no memory for the app's own decoder"); own_close(); video_state = VIDEO_BROKEN; }
+      }
+      if (open == 2) {
+        if (gate && own_whole(slot[i].p, slot[i].n)) gate = 0;
+        if (gate) left_out();
+        else if (own_give(slot[i].p, slot[i].n, slot[i].ms, turn)) bad = 0;
+        else {
+          LOG("[video] a picture that cannot be decoded: on from the next whole one");
+          left_out(); gate = 1;
+          if (++bad > 5) { LOGE("[video] the app's own decoder fails again and again"); own_close(); own = 0; open = -1; video_state = VIDEO_BROKEN; }
+        }
+        lock_in(&lk); if (turn == asked) slot_out++; lock_out(&lk);
+        continue;
+      }
       if (!open && slot[i].key && !hold) {
         lock_in(&lk); now = want; insides = 0; lock_out(&lk);
         marked = 0; mark(1);
@@ -341,6 +444,17 @@ static DWORD decoder(void *unused)
 }
 
 /* ---- the thread that takes the pictures ---- */
+static int row_ready(u32 need)
+{
+  if (row_room >= need) return 1;
+  lock_in(&lk);
+  any_seen = 0; seen = made - 1; row_room = need;
+  for (int i = 0; i < PICTURES; i++) if (!(row_of[i].p = ihu_alloc(need))) row_room = 0;     /* the old ones are left: one may be on its way to the screen */
+  lock_out(&lk);
+  if (!row_room) LOGE("[video] no memory for pictures");
+  return row_room != 0;
+}
+
 static void keep(const omx_buffer *b)
 {
   const u32 *p = port[1];
@@ -348,13 +462,7 @@ static void keep(const omx_buffer *b)
   static u32 most, sum, count;
   if (!line) line = (w + 31) & ~31u;
   if (b->room && line * lines + line * h / 2 > b->room) { LOGE("[video] a picture smaller than it should be: %u bytes, row %u, rows %u", b->room, line, lines); return; }
-  if (row_room < need) {
-    lock_in(&lk);
-    any_seen = 0; seen = made - 1; row_room = need;
-    for (int i = 0; i < PICTURES; i++) if (!(row_of[i].p = ihu_alloc(need))) row_room = 0;     /* the old ones are left: one may be on its way to the screen */
-    lock_out(&lk);
-    if (!row_room) { LOGE("[video] no memory for pictures"); return; }
-  }
+  if (!row_ready(need)) return;
   for (;;) {                                           /* until there is a place in the row */
     lock_in(&lk); int full = row_full(); lock_out(&lk);
     if (!full) break;

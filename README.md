@@ -1,12 +1,12 @@
 # Senstream, a Jellyfin client
 
-Films, shows and music from your own Jellyfin server, on the full screen of Volvo Sensus head units with software 3.2.
+Films, shows and music from your own Jellyfin server, on the full screen of Volvo Sensus head units with software 3.2, and on trial 3.0.
 Films play while parked; music plays on while you drive. It is an app of its own and changes nothing in the car's system.
 
 > [!CAUTION]
 > **Installing unofficial software can permanently damage your car's head unit.** This software is provided as is, with no warranty. You use it entirely at your own risk, and the authors accept no responsibility for any damage.
 >
-> **It is for the IHU 3.2 only.** It uses the video decoder of the 3.2; a 3.0 would play the sound without a picture.
+> **It is for the IHU 3.2. On a 3.0 it has not been tried in a car yet**, only on an emulated Cortex-A9, which cannot tell whether films run smoothly there.
 >
 > Apps have full access to the head unit. Only install apps from people you trust.
 
@@ -62,7 +62,8 @@ Put what happened in an [issue](https://github.com/mackattack3k/senstream/issues
 All of it passes in the emulator against a real Jellyfin 12.4. In a car with an IHU 3.2 it installs and opens; that first try found two bugs
 (missed keys, a too big icon), both fixed. Playing in a car is not tried yet. Live TV and books are left out.
 What is planned is in the [issues](https://github.com/mackattack3k/senstream/issues).
-It has only the decoder of the 3.2 (`libomxr_core.dll`).
+On an IHU 3.2 it uses the unit's decoder (`libomxr_core.dll`). A 3.0 has none, so there the app's own does it on the processor (FFmpeg's, `src/own.c`).
+If that is too slow it leaves out pictures and the sound goes on; a lower video quality in the settings helps.
 
 ## Internet
 
@@ -108,7 +109,7 @@ a window and the touches. The letters are drawn beforehand by `tools/make-font.p
     .venv/bin/python tests/server.py .venv/bin/python tools/preview.py      the screens on a Mac; also needs PySide6
 
 `tests/server.py` downloads a Jellyfin, fills it with made-up films and throws it away afterwards. It needs a Mac with Apple silicon or
-arm64 Linux.
+Linux.
 
 The emulator runs the real ARM program, but the unit around it is made up and work takes no time there. It cannot show whether the unit is
 fast enough or whether its decoder takes these streams.

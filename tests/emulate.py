@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Runs build/pkg/Senstream.exe, the very file for the unit, in an ARM emulator, with real clips on a made-up USB stick.
 
-  .venv/bin/python tests/emulate.py <film|plain|silent|taken|broken|leave|server|tls>     one of the stories below; tests/run.py runs them all
-  server and tls need JELLY, JELLY_USER and JELLY_PASSWORD in the environment: a Jellyfin made for testing, see README
+  .venv/bin/python tests/emulate.py <film|plain|silent|taken|broken|leave|own|own_slow|server|own_server|tls>     one of the stories below; tests/run.py runs them all
+  own, own_slow and own_server: a unit without libomxr_core.dll, as an IHU 3.0 is
+  server, own_server and tls need JELLY, JELLY_USER and JELLY_PASSWORD in the environment: a Jellyfin made for testing, see README
   on the processor of an IHU 3.2; with CPU=A9 in the environment on that of a 3.0
   needs: pip install unicorn; ffmpeg
 
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import threading
 import urllib.request
+import zlib
 
 from unicorn import Uc, UcError, UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_THUMB
 from unicorn.arm_const import *
@@ -212,11 +214,27 @@ def call(fn, *args):
 files, events, next_handle, locks, last_error = {}, {}, 100, {}, 0
 props, links, timers, full_asked, updates, tiles, next_frame = {}, {}, {}, [], 0, [], 0
 layout = (0, 0, 0, 0, 0, 0, 0)
-born, pending, wave_done, mutexes, missing = [], [], [], {}, set()
+born, pending, wave_done, mutexes, missing = [], [], [], {}, {"libomxr_core.dll"} if STORY.startswith("own") else set()
 
 
 class Car: sound_free, listener, hu, log, opened, writes, end, told = True, 0, 0, [], 0, [], 0, 0
 class Gl: calls, bound, unit, blend, tex, shown, shapes, mix, first, size, quads, base, textures = {}, {}, 0, False, {}, [], 0, None, None, None, [], 0, 10
+
+
+class Own:
+    """the app's own decoder really runs here. Its pictures tell no time: they are compared with those that ffmpeg makes of the clip, bit for bit"""
+    made = None
+
+    @classmethod
+    def learn(cls, clip, times):
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", clip, "-map", "0:v", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "nv12", "-"])
+        n = 736 * 416 * 3 // 2; assert len(raw) == n * len(times)
+        cls.made = {zlib.crc32(raw[n * i:n * i + n]): ms for i, ms in enumerate(times)}; assert len(cls.made) == len(times)
+
+    @classmethod
+    def which(cls, y, uv, w, h):
+        k = zlib.crc32(bytes(uc.mem_read(uv, w * h // 2)), zlib.crc32(bytes(uc.mem_read(y, w * h))))
+        return k if cls.made is None else cls.made.get(k, -1 - k)      # below 0: a picture that ffmpeg does not make
 
 
 class Decoder:
@@ -498,10 +516,10 @@ def on_call(_uc, at, _size, _):
             w, h = (arg(3), arg(4)) if n == "glTexImage2D" else (arg(4), arg(5)); Gl.tex[Gl.bound[Gl.unit]] = (w, h, arg(6), arg(8))
         elif n == "glVertexAttribPointer" and arg(0) == 0: Gl.corners = arg(5)
         elif n == "glDrawArrays" and arg(0) == 5:
-            w, h, _k, a = Gl.tex[11]; ms = u32(a); Gl.size = struct.unpack("<16f", uc.mem_read(Gl.corners, 64))
+            w, h, _k, a = Gl.tex[11]; ms = Own.which(a, Gl.tex[12][3], w, h) if missing else u32(a); Gl.size = struct.unpack("<16f", uc.mem_read(Gl.corners, 64))
             if not Gl.shown or Gl.shown[-1][1] != ms:
                 Gl.shown.append((now, ms))
-                if len(Gl.shown) % 40 == 1:                 # all of it: the picture and nothing from beside it
+                if len(Gl.shown) % 40 == 1 and not missing:                 # all of it: the picture and nothing from beside it
                     y, uv = bytes(uc.mem_read(a, w * h)), bytes(uc.mem_read(Gl.tex[12][3], w * h // 2))
                     assert w == 736 and set(y[4:]) == {ms // 40 & 255} and uv == bytes((i & 1) * 100 + 50 for i in range(w)) * (h // 2), "a damaged picture"
         elif n == "glDrawArrays": Gl.shapes += arg(2); Gl.quads.append(bytes(uc.mem_read(Gl.corners + 44 * arg(1), 44 * arg(2))))
@@ -662,7 +680,30 @@ def play_whole(times, first_ms, pcm):
     check("every picture but the decoder's last two is shown, once and in order: %d of %d" % (len(got), len(times)), end and got == times[:len(got)] and len(got) >= len(times) - 3, (len(got), got[:6], times[:6]))
     late = sync(first_ms, pcm, n + 1)                     # but the first, which is shown as a still until the sound begins
     check("each with its sound: %.0f to %.0f ms after it" % (min(late), max(late)), len(late) > len(got) - 12 and min(late) > -5 and max(late) < 35, late[:20])
-    check("the decoder is given back", Decoder.log[-1] == ("freed", 1, 0), Decoder.log[-1])
+    check("the decoder is given back", Decoder.log[-1] == ("freed", 1, 0) if not missing else not Decoder.log and "own decoder closed" in the_log(), Decoder.log[-1:])
+
+
+def story_own():
+    """an IHU 3.0: no decoder of the unit, so the app's own makes the pictures, which come in another order than they are shown"""
+    times, first, pcm = clip("a.ts", make_clip.FILM); Own.learn(os.path.join(STICK, "a.ts"), times)
+    start(4); play_whole(times, first, pcm)
+    check("no marker is left for a decoder that is not shared", not os.path.exists(os.path.join(DATA, "decoder.try")))
+    n = len(Gl.shown); tap_on(CLIP); check("once more", until(lambda: len(Gl.shown) > n + 30, 9000), the_log()[-1500:])
+    place(2); advance(1500); n = len(Gl.shown); advance(400); check("left in the middle: it ends", len(Gl.shown) == n and the_log().count("own decoder closed") == 2, the_log()[-900:])
+
+
+def story_own_slow():
+    """a processor that is too slow for it: 55 ms for a picture that is on the screen for 40"""
+    at = int(re.search(r"\sown_quick\s+([0-9a-f]{8,16})\s", open(os.path.join(HERE, "build", "ihu", "Senstream.map")).read())[1], 16) & ~1
+    uc.hook_add(UC_HOOK_CODE, lambda *_: pause("decoding", now + 55), begin=at, end=at)      # called before each picture
+    times, first, pcm = clip("a.ts", make_clip.FILM); Own.learn(os.path.join(STICK, "a.ts"), times)
+    start(4); tap_on(CLIP); check("it begins", until(lambda: len(Gl.shown) > 5, 9000), the_log()[-1500:]); until(lambda: "own decoder closed" in the_log(), 25000)
+    whole = [ms for _, ms in Gl.shown if ms >= 0]      # the others were left unsmoothed to save time: ffmpeg has none like them
+    check("the pictures stay in their order", len(whole) > 20 and whole == sorted(set(whole)), whole)
+    check("more than half of them are shown: %d of %d" % (len(Gl.shown), len(times)), len(Gl.shown) > len(times) / 2)
+    check("the film goes on to its end", whole[-1] >= times[-1] - 1000 or Gl.shown[-1][0] - Gl.shown[0][0] > 7000, (whole[-3:], times[-1]))
+    w = [t for t, _ in Car.writes]; check("the sound has no gap", max(b - a for a, b in zip(w, w[1:])) < 30, max(b - a for a, b in zip(w, w[1:])))
+    late = sync(first, pcm, 1); check("the pictures are at most %.0f ms late" % max(late), max(late) < 250, late)
 
 
 def story_film():
@@ -819,6 +860,18 @@ def story_server():
     tap(40, 100); advance(2500); tell_car(Car.hu, 2, 0, 0)
 
 
+def story_own_server():
+    """a real Jellyfin, on a unit without a decoder"""
+    start(4); type_address("http://127.0.0.1:" + os.environ["JELLY"].rpartition(":")[2]); token = log_in(); advance(3000)
+    film = next(i for i in api("GET", "/Items?recursive=true&includeItemTypes=Movie", token=token)["Items"] if i["Name"].startswith("Nordljus"))      # not one of those that story_server plays
+    tap_on("Seeall"); check("all films", until(lambda: sees("Nordljus"), 9000), screen()); advance(400)
+    tap_on(film["Name"][:8]); check("its page", until(lambda: sees("Play"), 9000), screen()); advance(400); tap_on("Play")
+    check("it plays", until(lambda: len(Gl.shown) > 50, 30000), the_log()[-1500:])
+    n = len(Gl.shown); advance(4000); check("24 pictures a second: %d in 4 s" % (len(Gl.shown) - n), 92 <= len(Gl.shown) - n <= 100)
+    tap(100, 200); tap(int(10 + 374 + 130), 484); n = len(Gl.shown); check("+30 s: it plays on from there", until(lambda: len(Gl.shown) > n + 40, 30000), the_log()[-900:])
+    check("none left out", " 0 left out" in the_log().rpartition("[player] at")[2] and not Decoder.log, the_log().rpartition("[player] at")[2])
+
+
 def tls_front(names):
     """https in front of the test server, with certificates of an authority of our own; which one is used can be changed"""
     d = os.path.join(OUT, "certificates"); os.makedirs(d); sh = lambda *a: subprocess.run(["openssl", *a], cwd=d, check=True, capture_output=True)
@@ -879,6 +932,6 @@ check("stacks: at most %d of %d kB in use on a thread" % max((u // 1024, r // 10
 log = the_log(); private = [w for w in ("a.ts", "b.ts") if w in log]
 check("no name of a film in the log", not private, private)
 errors = [l for l in log.splitlines() if "ERROR" in l]
-check("no errors in the log but those meant", not errors if STORY in ("film", "plain", "silent", "taken", "leave", "server") else True, errors[:5])
+check("no errors in the log but those meant", not errors if STORY in ("film", "plain", "silent", "taken", "leave", "own", "own_slow", "server", "own_server") else True, errors[:5])
 open(os.path.join(OUT, "view.log"), "w").write(log)
 sys.exit("%s: %d FAILED" % (STORY, len(fails)) if fails else 0)
