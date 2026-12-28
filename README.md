@@ -6,7 +6,11 @@ Films play while parked; music plays on while you drive. It is an app of its own
 > [!CAUTION]
 > **Installing unofficial software can permanently damage your car's head unit.** This software is provided as is, with no warranty. You use it entirely at your own risk, and the authors accept no responsibility for any damage.
 >
-> **It is for the IHU 3.2. On a 3.0 it has not been tried in a car yet**, only on an emulated Cortex-A9, which cannot tell whether films run smoothly there.
+> **It is for the IHU 3.2. This branch, `ihu30`, is a test of films on an IHU 3.0**, with a decoder of the app's own.
+>
+> - Seen in one car, an S90 with an IHU 3.0, in December 2026, parked: the test clip and films from a Jellyfin server play with picture and sound (7 to 15 ms of decoding for a picture on average; about a minute at a time in the log). The reversing camera took over the screen during a film, and the film came back.
+> - Known fault: after Spotify had the car's sound, films played without sound. A fix is in this branch, tried in the emulator only.
+> - Not tried: a whole film, a phone call during a film, other cars with a 3.0.
 >
 > Apps have full access to the head unit. Only install apps from people you trust.
 
