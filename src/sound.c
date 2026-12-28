@@ -189,18 +189,23 @@ static DWORD sound_thread(void *unused)
   w_write = dll_function(dll, "waveOutWrite"); w_reset = dll_function(dll, "waveOutReset");
   int ready = find_owner() && w_open && w_close && w_prepare && w_write;
   if (!ready) LOGE("[sound] the car's sound cannot be used: there will be none");
-  for (;;) {
+  for (int had = 0, refused = 0; ; ) {
     WaitForSingleObject(wake, 100);
-    if (!wanted) { sound_state = SOUND_IDLE; continue; }
+    if (ours) had = 1;
+    else if (had) { had = 0; LOG("[sound] another source has the sound, the car is told: %d", stopped(resources) & 0xFF); }      /* also when nothing plays */
+    if (!wanted) { sound_state = SOUND_IDLE; refused = 0; continue; }
     if (sound_state == SOUND_REFUSED || sound_state == SOUND_TAKEN) continue;       /* until the player has noticed */
     if (ready && !ours) {
       int r = ask(resources) & 0xFF;
       for (int i = 0; i < 20 && !ours; i++) Sleep(25);
       LOG("[sound] asked the car for its sound: %d, it is %s", r, ours ? "ours" : "another's");
     }
+    if (ready && !ours && ++refused < 3) { SetEvent(wake); continue; }      /* the source before may not have let go of it yet */
+    refused = 0;
     if (!ready || !ours) { sound_state = SOUND_REFUSED; continue; }
+    had = 1;
     int fine = play();
-    if (!ours) { LOG("[sound] stopped, the car is told: %d", stopped(resources) & 0xFF); sound_state = SOUND_TAKEN; }
+    if (!ours) { had = 0; LOG("[sound] stopped, the car is told: %d", stopped(resources) & 0xFF); sound_state = SOUND_TAKEN; }
     else if (!fine) sound_state = SOUND_REFUSED;
   }
   return 0;
