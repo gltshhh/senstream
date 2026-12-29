@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs build/pkg/Senstream.exe, the very file for the unit, in an ARM emulator, with real clips on a made-up USB stick.
 
-  .venv/bin/python tests/emulate.py <film|plain|silent|taken|broken|leave|dry|server|tls|display>     one of the stories below; tests/run.py runs them all
+  .venv/bin/python tests/emulate.py <film|plain|silent|taken|handover|broken|leave|dry|server|tls|display>     one of the stories below; tests/run.py runs them all
   server, tls and display need JELLY, JELLY_USER and JELLY_PASSWORD in the environment: a Jellyfin made for testing, see README
   on the processor of an IHU 3.2; with CPU=A9 in the environment on that of a 3.0
   needs: pip install unicorn pillow; ffmpeg
@@ -781,6 +781,19 @@ def story_taken():
     tell_car(Car.hu, 2, 0, 0); advance(200); tap(*MIDDLE4); check("standing it can", until(lambda: Decoder.log.count(("opened",)) == o + 1, 5000))
 
 
+def story_handover():
+    """another source takes the sound while nothing plays here, and the car does not give it back at the first question"""
+    clip("a.ts", make_clip.FILM)
+    start(4); tap_on(CLIP); until(lambda: len(Gl.shown) > 40, 9000); tap(*MIDDLE4); advance(500)
+    check("paused: the sound is still ours", Car.log[-1][0] == "close" and Car.told == 0, (Car.log, Car.told))
+    Car.sound_free = False; tell_car(Car.listener, 6, 0); advance(300)
+    check("taken while nothing plays: the car is told, once", Car.told == 1, Car.told)
+    n = len(Car.writes); tap(*MIDDLE4); advance(700)
+    check("the first question is refused: no sound yet", len(Car.writes) == n)
+    Car.sound_free = True
+    check("it is asked again, and the film has its sound", until(lambda: len(Car.writes) > n + 50, 3000) and "No sound" not in the_log(), the_log()[-500:])
+
+
 def story_broken():
     """no stick; the closed unexpectedly in the decoder; it does not open; then it does"""
     open(os.path.join(DATA, "decoder.try"), "w").write("1"); missing.add("?GetInstance@QVICIFBuiltInDIM@@SAPAV1@XZ")
@@ -1106,6 +1119,6 @@ check("stacks: at most %d of %d kB in use on a thread" % max((u // 1024, r // 10
 log = the_log(); private = [w for w in ("a.ts", "b.ts") if w in log]
 check("no name of a film in the log", not private, private)
 errors = [l for l in log.splitlines() if "ERROR" in l]
-check("no errors in the log but those meant", not errors if STORY in ("film", "plain", "silent", "taken", "leave", "dry", "server", "display") else True, errors[:5])
+check("no errors in the log but those meant", not errors if STORY in ("film", "plain", "silent", "taken", "handover", "leave", "dry", "server", "display") else True, errors[:5])
 open(os.path.join(OUT, "view.log"), "w").write(log)
 sys.exit("%s: %d FAILED" % (STORY, len(fails)) if fails else 0)
