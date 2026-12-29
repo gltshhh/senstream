@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 jobs = [("core", None), ("assets", None), ("release", None)] + ([("jelly", None), ("ui", None)] if "JELLY" in os.environ else []) + [(s, c) for s in ("film", "plain", "silent", "taken", "broken", "leave", "dry") + (("server", "tls", "display") if "JELLY" in os.environ else ()) for c in ("A15", "A9")]
+jobs += [(s, "A9") for s in ("own", "own_slow") + (("own_server",) if "JELLY" in os.environ else ())]
 
 
 def one(j):
@@ -21,6 +22,6 @@ with ThreadPoolExecutor(max(2, (os.cpu_count() or 4) // 2)) as pool: results = l
 bad = 0
 for (name, cpu), r in zip(jobs, results):
     ok = r.stdout.count("ok    ")
-    print("%-7s %-4s %s, %d checks passed" % (name, cpu or "", "FAILED" if r.returncode else "ok", ok))
+    print("%-10s %-4s %s, %d checks passed" % (name, cpu or "", "FAILED" if r.returncode else "ok", ok))
     if r.returncode: bad += 1; print("\n".join(l for l in r.stdout.splitlines() if not l.startswith("ok")) + "\n" + r.stderr[-1500:])
 sys.exit("%d FAILED" % bad if bad else 0)
