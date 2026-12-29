@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A Jellyfin made for testing: downloaded, filled with made-up films, series and music, and thrown away afterwards. Macs with Apple
-silicon and arm64 Linux only. Needs ffmpeg.
+silicon and Linux only. Needs ffmpeg.
 
     .venv/bin/python tests/server.py .venv/bin/python tests/run.py      runs the command with JELLY, JELLY_USER and JELLY_PASSWORD set
     .venv/bin/python tests/server.py                                    keeps it running until Ctrl+C, for tools/preview.py
@@ -10,6 +10,7 @@ import colorsys
 import hashlib
 import json
 import os
+import platform
 import shutil
 import socket
 import subprocess
@@ -23,7 +24,9 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw, ImageFont
 
 URL, SHA256 = {"darwin": ("https://repo.jellyfin.org/files/server/macos/stable/v12.4/arm64/jellyfin_12.4-arm64.tar.xz", "c107d4e0d85e8ba12924c9114d2a8ad43e9d83540a67923dbef788b93311fe2d"),
-               "linux": ("https://repo.jellyfin.org/files/server/linux/stable/v12.4/arm64/jellyfin_12.4-arm64.tar.xz", "df3fb741e5be00810861ea1035bd282f0afff228fcc62812e898e6489676768a")}[sys.platform]
+               "linux": ("https://repo.jellyfin.org/files/server/linux/stable/v12.4/arm64/jellyfin_12.4-arm64.tar.xz", "df3fb741e5be00810861ea1035bd282f0afff228fcc62812e898e6489676768a"),
+               "linux-x86_64": ("https://repo.jellyfin.org/files/server/linux/stable/v12.4/amd64/jellyfin_12.4-amd64.tar.xz", "29831bfda5699018d1d3058085c6b837fb31da34b5eab3c98259aa12da80375f"),
+               }[sys.platform + ("-x86_64" if sys.platform == "linux" and platform.machine() == "x86_64" else "")]
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEEP = os.path.join(HERE, "build", "jellyfin")
 MEDIA = os.path.join(KEEP, "media")
