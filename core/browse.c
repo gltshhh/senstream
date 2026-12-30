@@ -28,19 +28,20 @@ static const char UNOFFICIAL[] = "Unofficial Jellyfin client. Not made or endors
 enum { H_NONE, H_FULL, H_BACK, H_SETTINGS, H_CARD, H_ALL, H_AGAIN, H_PLAY, H_PLAY_START, H_KEY, H_FIELD, H_CHECK, H_CONNECT, H_LOGIN, H_USE_PASSWORD, H_USE_CODE, H_OTHER,
   H_SET, H_LESS, H_MORE, H_LOGOUT, H_CLIP, H_TOGGLE, H_LATER, H_EARLIER, H_BAR, H_NEXT, H_OPEN_PLAYER, H_STOP, H_SEARCH, H_FIND,
   H_USERS, H_USER, H_ADD_USER, H_CANCEL_ADD, H_TRACK, H_PLAYED, H_SHUFFLE, H_UPDATE_OK, H_UPDATE_SKIP, H_NOTHING };
-typedef struct { short id; int a, b; float x, y, w, h; } spot;
+typedef struct { short id; int a, b; float x, y, w, h; int scrolls; } spot;      /* scrolls: it lies on a page that scrolls */
 static spot spots[260];
 static int spot_count;
 static spot pressed;
 static float press;                                    /* 0 to 1 */
 static rect view;                                      /* what is clipped to */
+static int on_page;                                    /* what is drawn now lies on a page that scrolls */
 
 static void clip_to(float x, float y, float w, float h) { rect r = { x, y, w, h }; view = r; d_clip(r); }
 static float hot(int id, int a, int b, float x, float y, float w, float h)
 {
   if (y < view.y) { h -= view.y - y; y = view.y; }
   if (y + h > view.y + view.h) h = view.y + view.h - y;
-  if (h > 8 && spot_count < (int)(sizeof spots / sizeof *spots)) { spot s = { (short)id, a, b, x, y, w, h }; spots[spot_count++] = s; }
+  if (h > 8 && spot_count < (int)(sizeof spots / sizeof *spots)) { spot s = { (short)id, a, b, x, y, w, h, on_page }; spots[spot_count++] = s; }
   return pressed.id == id && pressed.a == a && pressed.b == b ? press : 0;
 }
 static float to(float a, float b, float ms)            /* on its way from a to b */
@@ -57,7 +58,7 @@ static int band_count;
 static float page_most;                                /* how far the page can go */
 static float set_y, set_v;                             /* the settings' */
 static float *scroll_y = &set_y, *scroll_v = &set_v;
-static struct { int on, drag; float x, y, lx, ly; u32 t; row *r; float most; } finger;      /* drag 1: the page, 2: a row, 3: the bar */
+static struct { int on, drag; float x, y, lx, ly; u32 t; row *r; float most; } finger;      /* drag 1: the page, 2: a row, 3: the bar, 4: a key, 5: nothing, its press is done */
 static float bar_x, bar_w, bar_at = -1;                /* bar_at: where it is being pulled to, 0 to 1 */
 
 /* ---- the pages one has gone through ---- */
@@ -157,8 +158,8 @@ static int open_item(const item *i, const row *r, int index)
 }
 static void set(int which, int by)
 {
-  int *v[] = { &g_set.check, &g_set.quality, &g_set.sound_lang, &g_set.sub_lang, &g_set.autoplay, &g_set.delay, &g_set.drive_video, &g_set.update_check, &g_set.display };
-  static const int count[] = { 2, QUALITY_AUTO + 1, LANG_COUNT, LANG_COUNT, 2, 0, 2, 2, 2 };
+  int *v[] = { &g_set.check, &g_set.quality, &g_set.sound_lang, &g_set.sub_lang, &g_set.autoplay, &g_set.delay, &g_set.drive_video, &g_set.update_check, &g_set.display, &g_set.backing };
+  static const int count[] = { 2, QUALITY_AUTO + 1, LANG_COUNT, LANG_COUNT, 2, 0, 2, 2, 2, 3 };
   if (which == 5) { int d = *v[5] + 25 * by; if (d >= -300 && d <= 500) *v[5] = d; }
   else *v[which] = (*v[which] + by + count[which]) % count[which];
   settings_save(); settings_tell();
@@ -281,10 +282,15 @@ static int touch(int kind, float x, float y, u32 ticks)
       memset(&held, 0, sizeof held); held.key = pressed.a; held.t = ticks; held.at = -1; held.typed = (int)strlen(field_text(&cap)) > n;
       return r;
     }
+    if (pressed.id != H_NONE && pressed.id != H_BAR && !pressed.scrolls) {      /* so does a button that stays in place. On a page that scrolls it waits for the lift: a scroll may begin on it */
+      int r = act(&pressed);
+      finger.on = 1; finger.drag = 5;                  /* after act, which may forget the finger with a page: what comes next is under it, and is not touched until it lands again */
+      return r;
+    }
   }
   if (finger.drag == 4 && kind && held.open) held.at = y >= held.y - 60 && y < held.y + held.h && x >= held.x && x < held.x + held.w * (float)held.n ? (int)((x - held.x) / held.w) : -1;
   if (finger.drag == 4 && kind == 1) { if (held.open && held.at >= 0 && held.typed) { type(K_DELETE); type(held.alt[held.at]); } memset(&held, 0, sizeof held); }      /* the accent in place of the letter */
-  if (finger.drag == 4 && kind != 1) return UI_NOTHING;
+  if (finger.drag >= 4 && kind != 1) return UI_NOTHING;
   if (!finger.on) return UI_NOTHING;
   if (finger.drag == 3 && kind != 1 && bar_w > 0) { float k = (x - bar_x) / bar_w; bar_at = k < 0 ? 0 : k > 0.995f ? 0.995f : k; touched = ticks; return UI_NOTHING; }
   if (kind == 2) {
@@ -336,6 +342,9 @@ static void round_button(int id, float cx, float cy, float r, float a)
   float p = hot(id, 0, 0, cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12), k = r * (1 - 0.08f * p);
   d_box(cx - k, cy - k, 2 * k, 2 * k, k, p > 0 ? 0x3A4356 : LIFT, 0.8f * a);
 }
+#define BACK_W 160.0f                                  /* wide, to be hit with the arm stretched out; it reaches over the title, which cannot be pressed */
+#define TITLE_X (EDGE + 60)                            /* where a title begins beside it */
+static void back_button(float h, float cy, float a) { float p = hot(H_BACK, 0, 0, px, py, BACK_W, h); d_back(px + EDGE + 4, cy, 19, 7, p > 0 ? BLUE : INK, a); }
 static void dots(float cx, float cy, float a)
 {
   int t = (int)(now / 250 % 3);
@@ -360,11 +369,7 @@ static float header(const char *title, int back)       /* gives where the page b
   float h = tile ? 60 : 76, x = px + EDGE, cy = py + h / 2, right = px + pw - EDGE;
   clip_to(px, py, pw, ph);
   d_box(px, py, pw, h, 0, BACK, 1);
-  if (back) {
-    float p = hot(H_BACK, 0, 0, px, py, 84, h);
-    d_text(BIG, x + 6, cy + 13, "\xE2\x80\xB9", 60, p > 0 ? BLUE : INK, 1);
-    x += 44;
-  }
+  if (back) { back_button(h, cy, 1); x = px + TITLE_X; }
   if (tile) { hot(H_FULL, 0, 0, right - 44, py, 44 + EDGE, h); full_sign(right - 20, cy, pressed.id == H_FULL ? 0.9f : 1, 1); right -= 72; }
   if (!settings_open) {                                /* three sliders */
     float p = hot(H_SETTINGS, 0, 0, right - 50, py, 62, h);
@@ -508,6 +513,7 @@ static void show_page(page *p, float top, float bottom)
   int grid = p->fill == FILL_GRID, usable = p->loaded || (grid && !p->busy);
   if (in < 1) moving = 1;
   clip_to(px, top, pw, bottom - top);
+  on_page = 1;
   scroll_y = &p->y; scroll_v = &p->v;
   static const page *most_of;                          /* page_most is of the page that was drawn last: another one is not held to it */
   if (most_of != p) { most_of = p; page_most = 1e9f; }
@@ -551,6 +557,7 @@ static void show_page(page *p, float top, float bottom)
     y += h + 54 + 26;
   }
   page_most = y + 20 - start - (bottom - top);
+  on_page = 0;
 }
 
 /* ---- settings ---- */
@@ -575,6 +582,7 @@ static void show_settings(float top, float bottom)
   static float most;
   char t[40], who[260];
   clip_to(px, top, pw, bottom - top);
+  on_page = 1;
   scroll_y = &set_y; scroll_v = &set_v;
   roll(&set_y, &set_v, most);
   float y = top - (float)(int)set_y, start = y;
@@ -587,6 +595,8 @@ static void show_settings(float top, float bottom)
   y = set_row(4, y, "Play next episode automatically", "", g_set.autoplay);
   fmt(t, sizeof t, "%d ms", g_set.delay);
   y = set_row(5, y, "Video Delay", t, 3);
+  static const char *const backing[] = { "None", "Video", "All" };
+  y = set_row(9, y, "Pause when backing", backing[g_set.backing], 2);
   y = set_row(8, y, "Show on driver display", "", g_set.display);
   y = set_row(0, y, "Validate certificate", "", g_set.check);
   if (str_find(g_set.address, "http://") == 0) { int n = d_lines(SMALL, px + EDGE, y + 34, "This connection is not secure. Others on the network may be able to read your password.", pw - 2 * EDGE, 28, 3, RED, 1, 1); y += 18 + 28 * (float)n; }
@@ -599,6 +609,7 @@ static void show_settings(float top, float bottom)
   d_text(SMALL, px + EDGE, y + 10, "Senstream " APP_VERSION, 400, FAINT, 1);
   d_text(SMALL, px + EDGE, y + 38, UNOFFICIAL, pw - 2 * EDGE, FAINT, 1);
   most = y + 68 - start - (bottom - top);
+  on_page = 0;
 }
 
 /* ---- who uses it ---- */
@@ -770,8 +781,8 @@ static void show_player(rect *film)
     cy = tile ? py + ph - 130 : py + ph - 220;
   } else { d_box(px, py, pw, 110, 0, 0, 0.55f * a); d_box(px, py + ph - 120, pw, 120, 0, 0, 0.55f * a); }
 
-  { float p = hot(H_BACK, 0, 0, px, py, 100, 84); d_text(BIG, px + EDGE + 6, py + 54, "\xE2\x80\xB9", 60, p > 0 ? BLUE : INK, a); }
-  if (!pl.sound_only) { d_text(NORMAL, px + 80, py + 42, pl.now.name, pw - 190, INK, a); d_text(SMALL, px + 80, py + 72, pl.now.sub, pw - 190, DIM, a); }
+  back_button(110, py + 46, a);
+  if (!pl.sound_only) { d_text(NORMAL, px + TITLE_X, py + 42, pl.now.name, pw - TITLE_X - 110, INK, a); d_text(SMALL, px + TITLE_X, py + 72, pl.now.sub, pw - TITLE_X - 110, DIM, a); }
   if (tile) { hot(H_FULL, 0, 0, px + pw - 100, py, 100, 84); full_sign(px + pw - EDGE - 20, py + 42, 1, a); }
   int ends = pl.length > 0;                            /* a test clip has no length: no going back and forth */
   if (ends && pl.show != SHOW_NOTHING) {
