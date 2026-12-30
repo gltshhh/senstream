@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A Jellyfin made for testing: downloaded, filled with made-up films, series and music, and thrown away afterwards. Macs with Apple
-silicon and Linux only. Needs ffmpeg.
+silicon and x86_64 or arm64 Linux only. Needs ffmpeg.
 
     .venv/bin/python tests/server.py .venv/bin/python tests/run.py      runs the command with JELLY, JELLY_USER and JELLY_PASSWORD set
     .venv/bin/python tests/server.py                                    keeps it running until Ctrl+C, for tools/preview.py
@@ -47,10 +47,11 @@ def program():
     os.makedirs(KEEP, exist_ok=True)
     if not os.path.exists(tar): urllib.request.urlretrieve(URL, tar + ".part"); os.rename(tar + ".part", tar)
     if hashlib.sha256(open(tar, "rb").read()).hexdigest() != SHA256: os.remove(tar); sys.exit("the download is not the Jellyfin that was expected")
-    if not os.path.exists(os.path.join(app, "done")):
+    done = os.path.join(app, "done")                     # says which download was unpacked
+    if not os.path.exists(done) or open(done).read() != SHA256:
         shutil.rmtree(app, ignore_errors=True)
         with tarfile.open(tar) as t: t.extractall(app, filter="tar")
-        open(os.path.join(app, "done"), "w").close()
+        with open(done, "w") as f: f.write(SHA256)
     return next(os.path.join(r, "jellyfin") for r, _, f in os.walk(app) if "jellyfin" in f and "jellyfin.dll" in f)
 
 
