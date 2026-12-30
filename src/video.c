@@ -303,8 +303,8 @@ static u32 own_n, own_sum, own_top;                    /* pictures decoded; ms f
 
 static int units_decoder(void)                         /* 0: this unit has none, as an IHU 3.0 */
 {
-  static int there = -1;
-  if (there < 0) {
+  static int there;                                    /* asked again as long as it is not: it may have failed for another reason */
+  if (!there) {
     HANDLE h = LoadLibraryW(L"libomxr_core.dll");
     there = h != 0;
     LOG("[video] %s", there ? "the unit's decoder is used" : "this unit has no decoder that can be used: the app's own is");
@@ -331,7 +331,9 @@ static void join(u8 *to, const u8 *u, const u8 *v, u32 n)      /* n pairs */
 
 static void left_out(void) { lock_in(&lk); decoded++; skipped++; lock_out(&lk); }
 
-/* 1: done, or not needed; 0: broken, on from a picture that needs no other */
+enum { OWN_LATE = 1000 };                              /* ms behind at which pictures are left out up to the next whole one: before the queue (SLOTS) is full and the sound waits for it */
+
+/* 1: done, or not needed; 0: broken, on from a picture that needs no other; 2: too far behind, on from a picture that needs no other */
 static int own_give(const u8 *p, u32 n, u32 ms, int turn)
 {
   static int cost;                                     /* ms that a picture has taken lately */
@@ -340,6 +342,7 @@ static int own_give(const u8 *p, u32 n, u32 ms, int turn)
   u32 t = GetTickCount(), w, h;
   if (player_state == PLAYER_PLAYING) {
     if (behind + cost > 0 && own_spare(p, n)) { left_out(); return 1; }      /* it would come too late, and no other picture needs it */
+    if (behind > OWN_LATE && !own_whole(p, n)) { left_out(); return 2; }     /* leaving those out was not enough */
     own_quick(behind + 2 * cost > 0);
   } else own_quick(0);
   r = own_decode(p, n, &o);
@@ -410,8 +413,10 @@ static DWORD decoder(void *unused)
       }
       if (open == 2) {
         if (gate && own_whole(slot[i].p, slot[i].n)) gate = 0;
+        int r = 1;
         if (gate) left_out();
-        else if (own_give(slot[i].p, slot[i].n, slot[i].ms, turn)) bad = 0;
+        else if ((r = own_give(slot[i].p, slot[i].n, slot[i].ms, turn)) == 2) { LOG("[video] too far behind: on from the next whole picture"); gate = 1; }
+        else if (r) bad = 0;
         else {
           LOG("[video] a picture that cannot be decoded: on from the next whole one");
           left_out(); gate = 1;

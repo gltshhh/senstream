@@ -6,5 +6,5 @@ FFmpeg 7.1.6, the files its H.264 decoder needs and no others, unmodified, in th
 
 Licence: LGPL 2.1 or later, COPYING.LGPLv2.1. None of the files is one of those that LICENSE.md names as GPL.
 
-There is no configure here: ihu/h264/config.h says what is on, ihu/h264/h264.c stands in for the rest of FFmpeg, and
+There is no configure here: h264/config.h says what is on, h264/h264.c stands in for the rest of FFmpeg, and
 FF_C and FF_ARM in build.py are the files that are compiled. The others are included by them.

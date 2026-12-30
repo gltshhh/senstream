@@ -211,7 +211,7 @@ int av_get_cpu_flags(void)
 #endif
 }
 
-/* ---- supplemental information (SEI) never gets here: core/media/own.c leaves it out ---- */
+/* ---- supplemental information (SEI) never gets here: src/own.c leaves it out ---- */
 void ff_h264_sei_uninit(H264SEIContext *s) { s->recovery_point.recovery_frame_cnt = -1; s->picture_timing.cpb_removal_delay = -1; }
 int ff_h264_sei_decode(H264SEIContext *s, GetBitContext *g, const struct H264ParamSets *ps, void *log) { return 0; }
 int ff_h264_sei_process_picture_timing(H264SEIPictureTiming *s, const SPS *sps, void *log) { return 0; }

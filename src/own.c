@@ -30,7 +30,7 @@ int own_spare(const u8 *p, u32 n)
   return 0;
 }
 
-int own_open(void) { own_close(); return ready = h264_open(); }
+int own_open(void) { own_close(); h264_most = 0; return ready = h264_open(); }
 void own_close(void) { h264_close(); if (in) ihu_free(in); in = 0; in_room = 0; ready = 0; }
 void own_quick(int on) { h264_quick(on); }
 u32 own_most(void) { return h264_most; }
