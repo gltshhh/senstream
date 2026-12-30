@@ -112,7 +112,7 @@ a window and the touches. The letters are drawn beforehand by `tools/make-font.p
     .venv/bin/python tests/server.py .venv/bin/python tools/preview.py      the screens on a Mac; also needs PySide6
 
 `tests/server.py` downloads a Jellyfin, fills it with made-up films and throws it away afterwards. It needs a Mac with Apple silicon or
-arm64 Linux.
+x86_64 or arm64 Linux.
 
 The emulator runs the real ARM program, but the unit around it is made up and work takes no time there. It cannot show whether the unit is
 fast enough or whether its decoder takes these streams.

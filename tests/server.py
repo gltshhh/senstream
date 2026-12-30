@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A Jellyfin made for testing: downloaded, filled with made-up films, series and music, and thrown away afterwards. Macs with Apple
-silicon and arm64 Linux only. Needs ffmpeg.
+silicon and x86_64 or arm64 Linux only. Needs ffmpeg.
 
     .venv/bin/python tests/server.py .venv/bin/python tests/run.py      runs the command with JELLY, JELLY_USER and JELLY_PASSWORD set
     .venv/bin/python tests/server.py                                    keeps it running until Ctrl+C, for tools/preview.py
@@ -10,6 +10,7 @@ import colorsys
 import hashlib
 import json
 import os
+import platform
 import shutil
 import socket
 import subprocess
@@ -23,7 +24,9 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw, ImageFont
 
 URL, SHA256 = {"darwin": ("https://repo.jellyfin.org/files/server/macos/stable/v12.4/arm64/jellyfin_12.4-arm64.tar.xz", "c107d4e0d85e8ba12924c9114d2a8ad43e9d83540a67923dbef788b93311fe2d"),
-               "linux": ("https://repo.jellyfin.org/files/server/linux/stable/v12.4/arm64/jellyfin_12.4-arm64.tar.xz", "df3fb741e5be00810861ea1035bd282f0afff228fcc62812e898e6489676768a")}[sys.platform]
+               "linux": ("https://repo.jellyfin.org/files/server/linux/stable/v12.4/arm64/jellyfin_12.4-arm64.tar.xz", "df3fb741e5be00810861ea1035bd282f0afff228fcc62812e898e6489676768a"),
+               "linux-x86_64": ("https://repo.jellyfin.org/files/server/linux/stable/v12.4/amd64/jellyfin_12.4-amd64.tar.xz", "29831bfda5699018d1d3058085c6b837fb31da34b5eab3c98259aa12da80375f"),
+               }[sys.platform + ("-x86_64" if sys.platform == "linux" and platform.machine() == "x86_64" else "")]
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEEP = os.path.join(HERE, "build", "jellyfin")
 MEDIA = os.path.join(KEEP, "media")
@@ -44,10 +47,11 @@ def program():
     os.makedirs(KEEP, exist_ok=True)
     if not os.path.exists(tar): urllib.request.urlretrieve(URL, tar + ".part"); os.rename(tar + ".part", tar)
     if hashlib.sha256(open(tar, "rb").read()).hexdigest() != SHA256: os.remove(tar); sys.exit("the download is not the Jellyfin that was expected")
-    if not os.path.exists(os.path.join(app, "done")):
+    done = os.path.join(app, "done")                     # says which download was unpacked
+    if not os.path.exists(done) or open(done).read() != SHA256:
         shutil.rmtree(app, ignore_errors=True)
         with tarfile.open(tar) as t: t.extractall(app, filter="tar")
-        open(os.path.join(app, "done"), "w").close()
+        with open(done, "w") as f: f.write(SHA256)
     return next(os.path.join(r, "jellyfin") for r, _, f in os.walk(app) if "jellyfin" in f and "jellyfin.dll" in f)
 
 
