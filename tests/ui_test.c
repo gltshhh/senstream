@@ -202,7 +202,7 @@ static void story(const char *server_, const char *name, const char *pass)
   check("nor does lifting it on a film there open that", depth == 2);
   tap(H_CARD, 0, 0); check("a film's page", depth == 3 && top()->fill == FILL_MOVIE); until(filled, 20000); run_ms(250);
   /* a film */
-  tap(find_spot(H_PLAY_START, -1, -1) ? H_PLAY_START : H_PLAY, -1, -1); check("play begins the film from the start", started == s0 + 1 && ui_count == 1 && ui_from == 0 && player_open);
+  zoom = 2; tap(find_spot(H_PLAY_START, -1, -1) ? H_PLAY_START : H_PLAY, -1, -1); check("play begins the film from the start", started == s0 + 1 && ui_count == 1 && ui_from == 0 && player_open); check("and not zoomed", zoom == 0);
   run_ms(200); check("the button to go back is big over a film", big_back(160, 110));
   ui_place(8, 320, 748, 576, 499, 1); run_ms(50); check("and over a film in the small place", big_back(160, 110) && low_buttons()); ui_place(10, 56, 748, 856, 56, 0); run_ms(50);
   run_ms(4200); check("the controls go by themselves", !ui_moving()); s0 = fake.show; tap_at(384, 484); run_ms(400); check("the first touch only brings them back", fake.show == s0); tap(H_TOGGLE, -1, -1); check("then the button pauses", fake.show == SHOW_PLAY); tap(H_TOGGLE, -1, -1);
@@ -232,7 +232,7 @@ static void story(const char *server_, const char *name, const char *pass)
   tap(H_PLAY, -1, -1); check("play plays it", started == s0 + 1 && ui_queue[0].type == T_EPISODE); tap(H_BACK, -1, -1); check("back leads to its page", !player_open && depth == 3); run_ms(400); tap(H_BACK, -1, -1); run_ms(250);
   land(H_BACK, -1, -1); run_ms(300); slide(0, 300); slide(0, -200); check("a finger that went back does not scroll the next page", depth == 1 && top()->y == down); lift(); until(filled, 20000); run_ms(600); home = top(); check("home is where it was left", down > 100 && home->y == down);
   tap(H_CARD, album, 0); until(filled, 20000); run_ms(250); tap(H_CARD, 0, 1);
-  check("a song brings the whole album", ui_count == 3 && ui_at == 1 && fake.sound_only); tap(H_NEXT, -1, -1); check("the next one, then no more", ui_at == 2 && !fake.next); run_ms(50); check("no button for more", !find_spot(H_NEXT, -1, -1));
+  check("a song brings the whole album", ui_count == 3 && ui_at == 1 && fake.sound_only); zoom = 2; tap(H_NEXT, -1, -1); check("the next one, then no more", ui_at == 2 && !fake.next); check("the zoom stays for the next one", zoom == 2); zoom = 0; run_ms(50); check("no button for more", !find_spot(H_NEXT, -1, -1));
   ui_place(8, 320, 748, 576, 499, 1); run_ms(50); check("in the small place a song's buttons are below the unit's part", low_buttons()); tap(H_BACK, -1, -1); run_ms(50);
   { spot *m = find_spot(H_OPEN_PLAYER, -1, -1), *b = find_spot(H_BACK, -1, -1); check("and under the pages it is at the bottom", m && b && m->y + m->h == 896 && low_buttons()); }
   tap(H_OPEN_PLAYER, -1, -1); run_ms(300); ui_place(10, 56, 748, 856, 56, 0); run_ms(50);

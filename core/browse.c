@@ -344,6 +344,7 @@ int ui_touch(int kind, int x, int y, u32 ticks)
 {
   os_lock(LOCK_UI);
   int r = touch(kind, (float)x, (float)y, ticks);
+  if (r == UI_START || r == UI_CLIP) zoom = 0;         /* not for the next one of a list: it keeps the zoom */
   moving = 1;
   os_unlock(LOCK_UI);
   return r;
