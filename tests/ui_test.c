@@ -200,6 +200,9 @@ static void story(const char *server_, const char *name, const char *pass)
   tap_at(384, 200); run_ms(400); tap_at(384, 200); check("two slow taps do not zoom", zoom == 0); run_ms(4200);
   tap_at(100, 200); tap_at(600, 200); check("nor do two in different places", zoom == 0); run_ms(400);
   tap(H_TOGGLE, -1, -1); tap(H_TOGGLE, -1, -1); check("two quick presses of a button are two presses", zoom == 0 && fake.show == s0); run_ms(400);
+  spot *near = find_spot(H_TOGGLE, -1, -1); float nx = near->x + near->w; tap_at(nx + 6, 484); tap_at(nx - 6, 484); check("a tap beside a button and a quick one on it press the button", zoom == 0 && fake.show != s0); run_ms(400); tap(H_TOGGLE, -1, -1); run_ms(400);
+  zoom = 0; ui_touch(0, 384, 200, t0); run_ms(30); ui_touch(2, 384, 250, t0); run_ms(30); ui_touch(1, 384, 250, t0); run_ms(30); tap_at(384, 200); check("a swipe and a quick tap do not zoom", zoom == 0); run_ms(400);
+  zoom = 0; ui_touch(0, 384, 200, t0); run_ms(30); ui_touch(1, -1000, -1000, t0); run_ms(30); tap_at(384, 200); check("nor do a touch that was taken away and a quick tap", zoom == 0); run_ms(400);
   tap(H_LATER, -1, -1); check("+30 s", fake.at == 30000); tap(H_EARLIER, -1, -1); tap(H_EARLIER, -1, -1); tap(H_EARLIER, -1, -1); tap(H_EARLIER, -1, -1); check("not before the beginning", fake.at == 0);
   fake.at = fake.length - 5000; run_ms(30); u32 end = fake.at; tap(H_LATER, -1, -1); check("not past the end", fake.at == end);
   spot *bar = find_spot(H_BAR, -1, -1); float bx = bar_x + bar_w / 2, by = bar->y + 30; swipe(bar_x + 10, by, bx, by); check("the bar is pulled to the middle", fake.at > fake.length / 2 - 1500 && fake.at < fake.length / 2 + 1500);
