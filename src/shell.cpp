@@ -242,12 +242,12 @@ private:
     if (QObject *page = reinterpret_cast<QObject *>(view->rootObject())) page->setProperty(name, QVariant(v));
   }
 
-  /* in the small place a banner of the unit covers the upper part; there is a button for the full screen, which is the user's to ask for */
+  /* in the small place the upper part is the unit's: a press there folds the app in, so there is only something to look at; there is a button for the full screen, which is the user's to ask for */
   void place()
   {
     int top = last.layoutState == 3 && last.secondaryY > last.y && last.secondaryY < last.y + last.height - 100 ? last.secondaryY : last.y;
     put("safeX", last.x); put("safeY", last.y); put("safeWidth", last.width); put("safeHeight", last.height); put("freeY", top);
-    ui_place(last.x, top, last.width, last.y + last.height - top, last.layoutState == 3);
+    ui_place(last.x, last.y, last.width, last.height, top, last.layoutState == 3);
     view->quickWindow()->update();
   }
 

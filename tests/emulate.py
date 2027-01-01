@@ -778,7 +778,7 @@ def story_film():
     """clips as Jellyfin makes them; both places, pause"""
     times, first, pcm = clip("b.ts", make_clip.FILM); clip("a.ts", make_clip.PLAIN); open(os.path.join(STICK, "._a.ts"), "w").close()
     start(3)
-    check("the page knows its place, and what the banner covers", [props[k] for k in ("safeX", "safeY", "safeWidth", "safeHeight", "freeY")] == [8, 320, 748, 576, 499], props)
+    check("the page knows its place, and which part of it is for the unit", [props[k] for k in ("safeX", "safeY", "safeWidth", "safeHeight", "freeY")] == [8, 320, 748, 576, 499], props)
     check("it asks for the full screen, and leaves OpenGL as it was", sees("Open in full screen") and not Gl.blend and Gl.mix == (7, 7, 7, 7), screen())
     tap(100, 600); check("a touch beside the button does nothing", not full_asked and not Decoder.log)
     x, y = map(int, where("Full screen", True)); emit("finger(int,int,int)", 0, x, y); check("the button for the full screen asks the unit for it as the finger lands", len(full_asked) == 1)
@@ -798,7 +798,7 @@ def story_film():
     car_button(PLAY, (6,), 1); advance(600); check("a button that is held does not count again", len(Gl.shown) == n, len(Gl.shown) - n)
     car_button(PLAY, (7,)); advance(600); check("a press of which only the end is told counts, and it goes on", len(Gl.shown) > n + 8, len(Gl.shown) - n)
     check("another key is not for the app", car_button(0x01000013) == 0)
-    place(3); check("made small it goes on", Gl.size[0] > 8 and round(Gl.size[1]) == 499 and round(Gl.size[13]) == 896, Gl.size)
+    place(3); check("made small it goes on, in the middle of the whole place", round(Gl.size[0]) == 8 and abs((Gl.size[1] + Gl.size[13]) / 2 - 608) < 1 and Gl.size[13] - Gl.size[1] > 400, Gl.size)
     n = len(full_asked); tap(8 + 748 - 44, 499 + 42); tap(8 + 748 - 44, 499 + 42); check("there is a button for the full screen over the film too", len(full_asked) > n)
     until(lambda: "to the end" in the_log() and Decoder.log[-1][0] == "freed", 15000); advance(1500)
     check("at the end the decoder is given back", Decoder.log[-1] == ("freed", 1, 0), Decoder.log[-1])

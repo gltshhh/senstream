@@ -10,7 +10,7 @@ Item {
     property int safeY: 0
     property int safeWidth: 0
     property int safeHeight: 0
-    property int freeY: 0                         // above it a banner of the unit covers the app
+    property int freeY: 0                         // above it a press is for the unit, which folds the app in
     signal finger(int kind, int x, int y)         // 0 down, 1 up, 2 moved
 
     Rectangle {
