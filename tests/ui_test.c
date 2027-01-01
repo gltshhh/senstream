@@ -190,10 +190,16 @@ static void story(const char *server_, const char *name, const char *pass)
   tap(find_spot(H_PLAY_START, -1, -1) ? H_PLAY_START : H_PLAY, -1, -1); check("play begins the film from the start", started == s0 + 1 && ui_count == 1 && ui_from == 0 && player_open);
   run_ms(200); check("the button to go back is big over a film", big_back(160, 110));
   ui_place(8, 499, 748, 397, 1); run_ms(50); check("and over a film in the small place", big_back(160, 110)); ui_place(10, 56, 748, 856, 0); run_ms(50);
-  run_ms(4200); check("the controls go by themselves", !ui_moving()); s0 = fake.show; tap_at(384, 484); check("the first touch only brings them back", fake.show == s0); tap(H_TOGGLE, -1, -1); check("then the button pauses", fake.show == SHOW_PLAY); tap(H_TOGGLE, -1, -1);
+  run_ms(4200); check("the controls go by themselves", !ui_moving()); s0 = fake.show; tap_at(384, 484); run_ms(400); check("the first touch only brings them back", fake.show == s0); tap(H_TOGGLE, -1, -1); check("then the button pauses", fake.show == SHOW_PLAY); tap(H_TOGGLE, -1, -1);
   run_ms(4200); fx = 384; fy = 484; int t1 = does(ui_touch(0, 384, 484, t0)); run_ms(300); check("with the controls hidden, the button that comes under the finger is not pressed", t1 == UI_NOTHING && find_spot(H_TOGGLE, -1, -1) && lift() == UI_NOTHING && fake.show == SHOW_PAUSE);
   check("then it pauses as the finger lands", land(H_TOGGLE, -1, -1) == UI_TOGGLE && fake.show == SHOW_PLAY); run_ms(100); check("and lifting does not go on again", lift() == UI_NOTHING && fake.show == SHOW_PLAY);
   tap(H_TOGGLE, -1, -1);
+  run_ms(4200); s0 = fake.show; tap_at(384, 484); tap_at(384, 484); check("two quick taps on the middle of a film zoom it, and do not pause", zoom == 1 && fake.show == s0); run_ms(400); check("and the controls are gone", !ui_moving());
+  tap_at(384, 484); tap_at(384, 484); check("two more fill the place", zoom == 2 && fake.show == s0); run_ms(400);
+  tap_at(384, 200); tap_at(384, 200); check("and two more show all of it again, also beside the buttons", zoom == 0 && fake.show == s0); run_ms(4200);
+  tap_at(384, 200); run_ms(400); tap_at(384, 200); check("two slow taps do not zoom", zoom == 0); run_ms(4200);
+  tap_at(100, 200); tap_at(600, 200); check("nor do two in different places", zoom == 0); run_ms(400);
+  tap(H_TOGGLE, -1, -1); tap(H_TOGGLE, -1, -1); check("two quick presses of a button are two presses", zoom == 0 && fake.show == s0); run_ms(400);
   tap(H_LATER, -1, -1); check("+30 s", fake.at == 30000); tap(H_EARLIER, -1, -1); tap(H_EARLIER, -1, -1); tap(H_EARLIER, -1, -1); tap(H_EARLIER, -1, -1); check("not before the beginning", fake.at == 0);
   fake.at = fake.length - 5000; run_ms(30); u32 end = fake.at; tap(H_LATER, -1, -1); check("not past the end", fake.at == end);
   spot *bar = find_spot(H_BAR, -1, -1); float bx = bar_x + bar_w / 2, by = bar->y + 30; swipe(bar_x + 10, by, bx, by); check("the bar is pulled to the middle", fake.at > fake.length / 2 - 1500 && fake.at < fake.length / 2 + 1500);

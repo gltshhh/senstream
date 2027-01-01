@@ -20,6 +20,8 @@ static u32 now, gone;                                  /* this frame's time, and
 static ui_player pl;
 static int player_open, settings_open, users_open, typing_login, other_server, on_search;      /* on_search: the page on top is a search */
 static u32 touched;                                    /* the controls over a film stay for a while after a touch */
+static int zoom;                                       /* of a film's picture: 0 all of it, 1 a third of the way, 2 it fills the place. Two quick taps change it */
+static struct { int on; float x, y; u32 t; } tapped;   /* the last touch over a film that pressed nothing: a second one there makes two taps */
 static int update_seen, update_drawn;                  /* seen: Later was pressed, not again until the next start */
 
 static const char UNOFFICIAL[] = "Unofficial Jellyfin client. Not made or endorsed by the Jellyfin team.";
@@ -265,7 +267,8 @@ static int touch(int kind, float x, float y, u32 ticks)
 {
   now = ticks;
   if (kind == 0) {
-    int over_film = player_open && !pl.sound_only && pl.show == SHOW_PAUSE && ticks - touched > 3000;
+    int film_on = player_open && !pl.sound_only && pl.show != SHOW_NOTHING, over_film = film_on && pl.show == SHOW_PAUSE && ticks - touched > 3000;
+    int again = film_on && tapped.on && ticks - tapped.t < 350 && x - tapped.x < 60 && tapped.x - x < 60 && y - tapped.y < 60 && tapped.y - y < 60;
     int flying = *scroll_v > 60 || *scroll_v < -60;
     memset(&finger, 0, sizeof finger);
     finger.on = 1; finger.x = finger.lx = x; finger.y = finger.ly = y; finger.t = ticks;
@@ -273,8 +276,17 @@ static int touch(int kind, float x, float y, u32 ticks)
     *scroll_v = 0;
     pressed.id = H_NONE; press = 0;
     touched = ticks;
+    tapped.on = 0;
+    if (again) {                                       /* before the buttons: the first tap may have brought one under the finger */
+      zoom = (zoom + 1) % 3; touched = ticks - 3001;   /* the controls go at once, to see it and to tap again */
+      finger.drag = 5;
+      os_log("[ui] two taps on the film: zoom %d of 0 to 2", zoom);
+      return UI_NOTHING;
+    }
+    if (over_film) { tapped.on = 1; tapped.x = x; tapped.y = y; tapped.t = ticks; }
     if (over_film || flying) return UI_NOTHING;        /* the first touch only brings the controls, or stops what flies */
     for (int i = spot_count - 1; i >= 0; i--) if (x >= spots[i].x && x < spots[i].x + spots[i].w && y >= spots[i].y && y < spots[i].y + spots[i].h) { pressed = spots[i]; break; }
+    if (film_on && pressed.id == H_NONE) { tapped.on = 1; tapped.x = x; tapped.y = y; tapped.t = ticks; }
     if (pressed.id == H_BAR) finger.drag = 3;
     if (pressed.id == H_KEY) {                         /* a key types when pressed: a finger that slides or lifts beside it still counts */
       int cap, n = (int)strlen(field_text(&cap)), r;
@@ -839,10 +851,11 @@ static float small_player(void)                        /* music goes on under th
 
 /* ---- a frame ---- */
 static int drawn_login = -1;
-int ui_frame(u32 ticks, rect *film)
+int ui_frame(u32 ticks, rect *film, float *zoomed)
 {
   memset(film, 0, sizeof *film);
   os_lock(LOCK_UI);
+  *zoomed = zoom == 2 ? 1 : zoom ? 1 / 3.0f : 0;
   gone = ticks - now;
   if (gone > 100) gone = 16;                           /* nothing was drawn for a while: begin gently */
   now = ticks;
