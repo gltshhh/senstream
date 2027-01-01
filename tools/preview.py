@@ -22,6 +22,10 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickView, QQuickWindow, QSGRendererInterface
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "tools"))
+import deps  # noqa: E402
+
+deps.ensure("bearssl", "stb")
 OUT = os.path.join(HERE, "build", "host")
 CLIP = os.path.join(HERE, "build", "clips", "2-film.ts")
 W, H = 736, 416
@@ -114,7 +118,7 @@ lib.settings_load(); lib.jelly_start(); lib.art_start(); lib.ui_start()
 def place(state):
     x, y, w, h, top = (8, 320, 748, 576, 499) if state == 3 else (10, 56, 748, 856, 56)
     for k, v in dict(safeX=x, safeY=y, safeWidth=w, safeHeight=h, freeY=top).items(): root.setProperty(k, v)
-    lib.ui_place(x, top, w, y + h - top, int(state == 3))
+    lib.ui_place(x, y, w, h, top, int(state == 3))
     view.update()
 
 

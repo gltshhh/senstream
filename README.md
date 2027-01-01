@@ -61,7 +61,7 @@ Put what happened in an [issue](https://github.com/mackattack3k/senstream/issues
 - A film pauses while the reversing camera is up and then goes on. A setting, "Pause when backing", has All, Video and None. Tried in one car.
 - Settings: video quality (Automatic begins at 1.5 Mbps and goes down to 700 kbps when the connection cannot keep up), sound language, subtitles (drawn into the picture by the server), next episode, video delay, Validate certificate.
 - Films only play while parked. A setting allows them while driving too; it is marked dangerous, is written to the log, and is off again at every start.
-- A button for the full screen in the small place on the home screen, both while browsing and over a film.
+- In the small place on the home screen: a button for the full screen, also over a film, and arrows that move the rows, as the car takes a sideways swipe there for itself.
 
 All of it passes in the emulator against a real Jellyfin 12.4. Live TV and books are left out for now.
 What is planned is in the [issues](https://github.com/mackattack3k/senstream/issues).
@@ -110,6 +110,8 @@ a window and the touches. The letters are drawn beforehand by `tools/make-font.p
     .venv/bin/python tests/server.py .venv/bin/python tests/run.py          all tests
     .venv/bin/python tests/run.py                                           only those that need no Jellyfin
     .venv/bin/python tests/server.py .venv/bin/python tools/preview.py      the screens on a Mac; also needs PySide6
+
+The first build downloads the libraries in `third_party.json` into `third_party/` and checks them, so it needs the internet once.
 
 `tests/server.py` downloads a Jellyfin, fills it with made-up films and throws it away afterwards. It needs a Mac with Apple silicon or
 x86_64 or arm64 Linux.
